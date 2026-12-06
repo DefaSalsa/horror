@@ -64,6 +64,33 @@ static std::vector<P2> findAll(char c) {
     return v;
 }
 static float dist(float a, float b, float c, float d) { return sqrtf((a - c) * (a - c) + (b - d) * (b - d)); }
+static void DrawCubeTex(Texture2D t, Vector3 p, float w, float h, float l, Color c) {
+    float x = p.x, y = p.y, z = p.z, a = w / 2, b = h / 2, d = l / 2;
+    rlCheckRenderBatchLimit(24);
+    rlSetTexture(t.id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(c.r, c.g, c.b, c.a);
+    rlNormal3f(0, 0, 1);
+    rlTexCoord2f(0, 0); rlVertex3f(x - a, y - b, z + d); rlTexCoord2f(1, 0); rlVertex3f(x + a, y - b, z + d);
+    rlTexCoord2f(1, 1); rlVertex3f(x + a, y + b, z + d); rlTexCoord2f(0, 1); rlVertex3f(x - a, y + b, z + d);
+    rlNormal3f(0, 0, -1);
+    rlTexCoord2f(1, 0); rlVertex3f(x - a, y - b, z - d); rlTexCoord2f(1, 1); rlVertex3f(x - a, y + b, z - d);
+    rlTexCoord2f(0, 1); rlVertex3f(x + a, y + b, z - d); rlTexCoord2f(0, 0); rlVertex3f(x + a, y - b, z - d);
+    rlNormal3f(0, 1, 0);
+    rlTexCoord2f(0, 1); rlVertex3f(x - a, y + b, z - d); rlTexCoord2f(0, 0); rlVertex3f(x - a, y + b, z + d);
+    rlTexCoord2f(1, 0); rlVertex3f(x + a, y + b, z + d); rlTexCoord2f(1, 1); rlVertex3f(x + a, y + b, z - d);
+    rlNormal3f(0, -1, 0);
+    rlTexCoord2f(1, 1); rlVertex3f(x - a, y - b, z - d); rlTexCoord2f(0, 1); rlVertex3f(x + a, y - b, z - d);
+    rlTexCoord2f(0, 0); rlVertex3f(x + a, y - b, z + d); rlTexCoord2f(1, 0); rlVertex3f(x - a, y - b, z + d);
+    rlNormal3f(1, 0, 0);
+    rlTexCoord2f(1, 0); rlVertex3f(x + a, y - b, z - d); rlTexCoord2f(1, 1); rlVertex3f(x + a, y + b, z - d);
+    rlTexCoord2f(0, 1); rlVertex3f(x + a, y + b, z + d); rlTexCoord2f(0, 0); rlVertex3f(x + a, y - b, z + d);
+    rlNormal3f(-1, 0, 0);
+    rlTexCoord2f(0, 0); rlVertex3f(x - a, y - b, z - d); rlTexCoord2f(1, 0); rlVertex3f(x - a, y - b, z + d);
+    rlTexCoord2f(1, 1); rlVertex3f(x - a, y + b, z + d); rlTexCoord2f(0, 1); rlVertex3f(x - a, y + b, z - d);
+    rlEnd();
+    rlSetTexture(0);
+}
 static std::vector<std::string> split(const std::string& s, char c) {
     std::vector<std::string> out; std::string cur;
     for (char ch : s) { if (ch == c) { out.push_back(cur); cur.clear(); } else cur += ch; }
@@ -367,13 +394,13 @@ int main(int, char**) {
                 if (dist(px, pz, cx + 0.5f, cz + 0.5f) > 12.f) continue;
                 char ch = cellAt(cx, cz);
                 if (ch == '#') {
-                    DrawCubeTexture(texWall, {cx + 0.5f, 1.25f, cz + 0.5f}, 1, 2.5f, 1, WHITE);
+                    DrawCubeTex(texWall, {cx + 0.5f, 1.25f, cz + 0.5f}, 1, 2.5f, 1, WHITE);
                 } else {
-                    DrawCubeTexture(texFloor, {cx + 0.5f, -0.01f, cz + 0.5f}, 1, 0.02f, 1, WHITE);
-                    DrawCubeTexture(texCeil, {cx + 0.5f, 2.51f, cz + 0.5f}, 1, 0.02f, 1, WHITE);
+                    DrawCubeTex(texFloor, {cx + 0.5f, -0.01f, cz + 0.5f}, 1, 0.02f, 1, WHITE);
+                    DrawCubeTex(texCeil, {cx + 0.5f, 2.51f, cz + 0.5f}, 1, 0.02f, 1, WHITE);
                     if (ch == 'd') {
-                        DrawCubeTexture(texWood, {cx + 0.5f, 0.72f, cz + 0.5f}, 0.9f, 0.08f, 0.7f, WHITE);
-                        DrawCubeTexture(texWood, {cx + 0.5f, 0.35f, cz + 0.5f}, 0.7f, 0.7f, 0.5f, WHITE);
+                        DrawCubeTex(texWood, {cx + 0.5f, 0.72f, cz + 0.5f}, 0.9f, 0.08f, 0.7f, WHITE);
+                        DrawCubeTex(texWood, {cx + 0.5f, 0.35f, cz + 0.5f}, 0.7f, 0.7f, 0.5f, WHITE);
                     }
                 }
             }
