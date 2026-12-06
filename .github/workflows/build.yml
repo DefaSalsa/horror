@@ -12,7 +12,7 @@ jobs:
           PLAT=$(docker run --rm notfl3/cargo-apk ls /opt/android-sdk-linux/platforms | sed 's/android-//' | sort -n | tail -1)
           echo "Android platform: $PLAT"
           sed -i "s/^android_version = .*/android_version = $PLAT/; s/^target_sdk_version = .*/target_sdk_version = $PLAT/" Cargo.toml
-          docker run --rm -v "$PWD":/root/src -w /root/src notfl3/cargo-apk cargo quad-apk build
+          docker run --rm -v "$PWD":/root/src -w /root/src notfl3/cargo-apk bash -c "rustup update stable && rustup default stable && rustup target add aarch64-linux-android armv7-linux-androideabi && cargo quad-apk build"
       - uses: actions/upload-artifact@v4
         with:
           name: horror-school-gang-apk
