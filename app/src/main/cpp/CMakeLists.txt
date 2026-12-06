@@ -7,6 +7,8 @@ if(NOT raylib_POPULATED)
   FetchContent_Populate(raylib)
 endif()
 set(RL ${raylib_SOURCE_DIR}/src)
+# external/dirent.h adalah shim Windows; di Android pakai dirent.h bawaan sistem
+file(WRITE ${RL}/external/dirent.h "#include <dirent.h>\n")
 set(GLUE ${ANDROID_NDK}/sources/android/native_app_glue)
 
 add_library(main SHARED game.cpp
@@ -14,7 +16,7 @@ add_library(main SHARED game.cpp
   ${RL}/rmodels.c ${RL}/raudio.c ${RL}/utils.c
   ${GLUE}/android_native_app_glue.c)
 target_compile_definitions(main PRIVATE PLATFORM_ANDROID GRAPHICS_API_OPENGL_ES2 _GNU_SOURCE)
-target_include_directories(main PRIVATE ${RL} ${RL}/external ${GLUE})
+target_include_directories(main PRIVATE ${RL} ${GLUE})
 target_compile_options(main PRIVATE -O2 -ffunction-sections -fPIC)
 target_link_options(main PRIVATE -u ANativeActivity_onCreate)
 target_link_libraries(main log android EGL GLESv2 OpenSLES m dl)
