@@ -15,7 +15,6 @@ android_version = 29
 target_sdk_version = 29
 min_sdk_version = 21
 fullscreen = true
-orientation = "landscape"
 build_targets = ["aarch64-linux-android", "armv7-linux-androideabi"]
 
 [[package.metadata.android.permission]]
