@@ -56,6 +56,18 @@ def wood(x, y):
     return (175 + g, 112 + g * 0.7, 62 + g * 0.4)
 png('wood.png', 64, 64, wood)
 
+def road(x, y):
+    n = random.randint(-9, 9)
+    crack = -18 if (x * 3 + y * 5) % 47 == 0 else 0
+    return (62 + n + crack, 62 + n + crack, 66 + n + crack)
+png('road.png', 64, 64, road)
+
+def grass(x, y):
+    n = random.randint(-14, 14)
+    blade = 18 if (x * 7 + y * 3) % 11 == 0 else 0
+    return (38 + n // 2, 72 + n + blade, 34 + n // 2)
+png('grass.png', 64, 64, grass)
+
 # ---------------- SUARA ----------------
 SR = 22050
 TAU = 2 * math.pi
