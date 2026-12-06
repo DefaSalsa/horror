@@ -9,14 +9,23 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
+#include <cstring>
+#include <initializer_list>
 #include <map>
 #include <string>
 #include <vector>
 
 static const int PORT = 7777;
-static const char* MAP[15] = {
+static const char* MAP[22] = {
     "########################",
-    "#S.....#.......#.......#",
+    "#RRRRRRRRRRRRRRRRRRRRRR#",
+    "#RSRRRRRRRRRRRRRRRRRRRR#",
+    "#RRRRRRRRRRRRRRRRRRRRRR#",
+    "###########YY###########",
+    "#YYYYYYYYYYYYYYYYYYYYYY#",
+    "#YYYYYYYYYYYYYYYYYYYYYY#",
+    "###########..###########",
+    "#......#.......#.......#",
     "#.dd...#.......#...N...#",
     "#..N...................#",
     "#...dd.#.......#.......#",
@@ -31,18 +40,26 @@ static const char* MAP[15] = {
     "#.......#...E...#......#",
     "########################",
 };
+struct Line { const char* who; const char* text; };
 static const char* STORY[4] = {
-    "Catatan 1: Tahun 2009, 12 siswa Geng Sekolah hilang saat malam ujian.",
-    "Catatan 2: Pak Darto, guru piket, mengunci semua gerbang dari dalam.",
-    "Catatan 3: Ia mengira siswa mencuri soal. Mereka bersembunyi di ruang bawah.",
-    "Catatan 4: Gerbang hijau hanya terbuka bagi yang tahu kebenaran. LARI!",
+    "Tahun 2009, 12 siswa Geng Sekolah hilang saat malam ujian. Tak seorang pun ditemukan.",
+    "Pak Darto, guru piket, mengunci semua gerbang dari dalam malam itu.",
+    "Ia mengira siswa mencuri soal ujian. Mereka lari bersembunyi di ruang bawah.",
+    "Pak Darto menyesal, tapi terlambat. Gerbang hijau hanya terbuka bagi yang tahu kebenaran.",
+};
+static const char* NOTEWHO[4] = {"Catatan 1", "Catatan 2", "Catatan 3", "Catatan 4"};
+static const Line REACT[4] = {
+    {"Rina", "Dua belas orang hilang begitu saja? Pantas sekolah ini ditinggalkan."},
+    {"Dodi", "Pak Darto?! Guru yang itu... pantas tadi kudengar langkah kaki."},
+    {"Bayu", "Jadi mereka cuma bersembunyi, dan tidak ada yang pernah mencari."},
+    {"Rina", "Itu dia! Cari gerbang hijau di ruang bawah, cepat!"},
 };
 
 struct P2 { float x, z; };
 struct Peer { int id; float x, z; double seen; sockaddr_in addr; };
 
 static char cellAt(int x, int z) {
-    if (x < 0 || z < 0 || z >= 15 || x >= 24) return '#';
+    if (x < 0 || z < 0 || z >= 22 || x >= 24) return '#';
     return MAP[z][x];
 }
 static bool blocked(float x, float z) {
@@ -58,7 +75,7 @@ static void tryMove(float& x, float& z, float dx, float dz) {
 }
 static std::vector<P2> findAll(char c) {
     std::vector<P2> v;
-    for (int z = 0; z < 15; z++)
+    for (int z = 0; z < 22; z++)
         for (int x = 0; x < 24; x++)
             if (MAP[z][x] == c) v.push_back({x + 0.5f, z + 0.5f});
     return v;
@@ -136,16 +153,29 @@ static const char* FS =
     "precision mediump float;\n"
     "varying vec3 fragPos; varying vec2 fragTexCoord; varying vec4 fragColor;\n"
     "uniform sampler2D texture0; uniform vec4 colDiffuse;\n"
-    "uniform vec3 viewPos; uniform vec3 viewDir; uniform float flick;\n"
+    "uniform vec3 viewPos; uniform vec3 viewDir; uniform float flick; uniform float amb;\n"
     "void main(){\n"
     " vec4 t=texture2D(texture0,fragTexCoord)*colDiffuse*fragColor;\n"
     " vec3 d=fragPos-viewPos; float dist=length(d);\n"
     " float cone=dot(normalize(d),viewDir);\n"
     " float spot=smoothstep(0.78,0.95,cone)*flick;\n"
     " float att=1.0/(1.0+0.10*dist*dist);\n"
-    " float light=0.08+spot*att*3.0+att*0.15;\n"
+    " float light=amb+spot*att*3.0+att*0.15;\n"
     " float fog=clamp(1.0-dist/13.0,0.0,1.0);\n"
     " gl_FragColor=vec4(t.rgb*light*fog,1.0); }\n";
+
+static std::vector<std::string> wrapText(const std::string& t, int maxW, int fs) {
+    std::vector<std::string> out; std::string cur, word;
+    for (size_t i = 0; i <= t.size(); i++) {
+        if (i == t.size() || t[i] == ' ') {
+            std::string test = cur.empty() ? word : cur + " " + word;
+            if (!cur.empty() && MeasureText(test.c_str(), fs) > maxW) { out.push_back(cur); cur = word; } else cur = test;
+            word.clear();
+        } else word += t[i];
+    }
+    if (!cur.empty()) out.push_back(cur);
+    return out;
+}
 
 int main(int, char**) {
     InitWindow(0, 0, "Horror School Gang");
@@ -163,7 +193,8 @@ int main(int, char**) {
     Texture2D texFloor = LoadTexture("floor.png");
     Texture2D texCeil = LoadTexture("ceiling.png");
     Texture2D texWood = LoadTexture("wood.png");
-    for (Texture2D* t : {&texWall, &texFloor, &texCeil, &texWood}) SetTextureFilter(*t, TEXTURE_FILTER_BILINEAR);
+    Texture2D texRoad = LoadTexture("road.png"), texGrass = LoadTexture("grass.png");
+    for (Texture2D* t : {&texWall, &texFloor, &texCeil, &texWood, &texRoad, &texGrass}) SetTextureFilter(*t, TEXTURE_FILTER_BILINEAR);
     Shader shM = LoadShaderFromMemory(VS_M, FS);
     Model ghost = LoadModel("ghost.glb");
     for (int i = 0; i < ghost.materialCount; i++) ghost.materials[i].shader = shM;
@@ -172,7 +203,12 @@ int main(int, char**) {
     int locDir = GetShaderLocation(sh, "viewDir");
     int locFlick = GetShaderLocation(sh, "flick");
     int mPos = GetShaderLocation(shM, "viewPos"), mDir = GetShaderLocation(shM, "viewDir"), mFlick = GetShaderLocation(shM, "flick");
-    float gyaw = 0; double lastStep = 0, lastBeat = 0;
+    float gyaw = 0, pitch = 0; double lastStep = 0, lastBeat = 0;
+    int locAmb = GetShaderLocation(sh, "amb"), mAmb = GetShaderLocation(shM, "amb");
+    bool introDone = false, sawGate = false, sawDoor = false, endSaid = false;
+    std::vector<Line> dq; double dStart = -1;
+    auto say = [&](std::initializer_list<Line> ls) { for (auto& l : ls) dq.push_back(l); };
+    P2 rez{11.5f, 8.5f};
 
     auto notes = findAll('N');
     P2 spawn = findAll('S')[0];
@@ -184,7 +220,7 @@ int main(int, char**) {
     std::map<uint64_t, Peer> peers;
     struct Other { int id; float x, z; };
     std::vector<Other> others;
-    float gx = 20.5f, gz = 10.5f, flash = 0;
+    float gx = 20.5f, gz = 17.5f, flash = 0;
     unsigned mask = 0;
     int nextId = 1;
     std::string msg; double msgT = -100, tick = 0;
@@ -196,7 +232,7 @@ int main(int, char**) {
         double now = GetTime();
         float w = (float)GetScreenWidth(), h = (float)GetScreenHeight();
         BeginDrawing();
-        ClearBackground(BLACK);
+        ClearBackground((started && pz < 7.0f) ? Color{10, 12, 30, 255} : BLACK);
 
         // ---------- MENU ----------
         if (!started) {
@@ -240,6 +276,9 @@ int main(int, char**) {
                     if (l > 1) { mv.x /= l; mv.y /= l; }
                 } else if (looks.count(id)) {
                     yaw += (p.x - looks[id].x) * 0.006f;
+                    pitch -= (p.y - looks[id].y) * 0.006f;
+                    if (pitch > 1.3f) pitch = 1.3f;
+                    if (pitch < -1.3f) pitch = -1.3f;
                     looks[id] = p;
                 } else if (p.x < w * 0.5f && stickId < 0) {
                     stickId = id; stickO = p;
@@ -258,7 +297,10 @@ int main(int, char**) {
             if (sqrtf(mv.x * mv.x + mv.y * mv.y) > 0.2f && now - lastStep > 0.45) { lastStep = now; play(sStep); }
             for (size_t i = 0; i < notes.size(); i++)
                 if (!(mask & (1u << i)) && dist(px, pz, notes[i].x, notes[i].z) < 0.8f) {
-                    mask |= 1u << i; msg = STORY[i]; msgT = now; play(sChime);
+                    mask |= 1u << i;
+                    int n = __builtin_popcount(mask) - 1; if (n < 0) n = 0; if (n > 3) n = 3;
+                    say({Line{NOTEWHO[n], STORY[n]}, REACT[n]});
+                    play(sChime);
                 }
         }
 
@@ -301,7 +343,7 @@ int main(int, char**) {
                             if (id != myId) others.push_back({id, (float)atof(f[1].c_str()), (float)atof(f[2].c_str())});
                         }
                     }
-                } else if (!host && k == "R") { px = spawn.x; pz = spawn.z; flash = 1; play(sScare); }
+                } else if (!host && k == "R") { px = rez.x; pz = rez.z; flash = 1; play(sScare); }
             }
         }
 
@@ -310,20 +352,22 @@ int main(int, char**) {
             std::vector<P2> all{{px, pz}};
             for (auto& kv : peers) all.push_back({kv.second.x, kv.second.z});
             float bd = 1e9f; P2 bt = all[0];
-            for (auto& a : all) { float d = dist(a.x, a.z, gx, gz); if (d < bd) { bd = d; bt = a; } }
-            float d = fmaxf(bd, 0.01f);
-            gx += (bt.x - gx) / d * 1.7f * dt;
-            gz += (bt.z - gz) / d * 1.7f * dt;
-            gyaw = atan2f(bt.z - gz, bt.x - gx);
+            for (auto& a : all) { if (a.z < 8.0f) continue; float d = dist(a.x, a.z, gx, gz); if (d < bd) { bd = d; bt = a; } }
+            float d = fmaxf(bd, 0.01f); bool any = bd < 1e8f;
+            if (any) {
+                gx += (bt.x - gx) / d * 1.7f * dt;
+                gz += (bt.z - gz) / d * 1.7f * dt;
+                gyaw = atan2f(bt.z - gz, bt.x - gx);
+            }
             bool caught = false;
-            if (dist(px, pz, gx, gz) < 0.8f) { px = spawn.x; pz = spawn.z; flash = 1; play(sScare); caught = true; }
+            if (dist(px, pz, gx, gz) < 0.8f) { px = rez.x; pz = rez.z; flash = 1; play(sScare); caught = true; }
             for (auto& kv : peers) {
                 Peer& pe = kv.second;
                 if (dist(pe.x, pe.z, gx, gz) < 0.8f) {
-                    pe.x = spawn.x; pe.z = spawn.z; sendTo(sock, "R", pe.addr); caught = true;
+                    pe.x = rez.x; pe.z = rez.z; sendTo(sock, "R", pe.addr); caught = true;
                 }
             }
-            if (caught) { gx = 20.5f; gz = 10.5f; }
+            if (caught) { gx = 20.5f; gz = 17.5f; }
             if (mask == 15)
                 for (auto& a : all) if (dist(a.x, a.z, ex.x, ex.z) < 1.0f) win = true;
         }
@@ -362,6 +406,36 @@ int main(int, char**) {
             }
         }
 
+        // ---------- CERITA & DIALOG ----------
+        if (myId >= 0) {
+            if (!introDone) {
+                introDone = true;
+                say({{"Dodi", "Itu dia... SMA Harapan Bangsa. Kosong sejak tahun 2009."},
+                     {"Rina", "Katanya 12 anggota Geng Sekolah hilang di sana. Kita cari tahu kebenarannya."},
+                     {"Bayu", "Dari jalan raya, lewat gerbang depan. Jangan jauh-jauh, dan jaga senter."}});
+            }
+            if (!sawGate && pz > 4.1f) {
+                sawGate = true;
+                say({{"Rina", "Gerbangnya terbuka sendiri... seperti menunggu kita."},
+                     {"Dodi", "Aku tidak suka ini. Ayo cepat masuk."}});
+            }
+            if (!sawDoor && pz > 7.1f) {
+                sawDoor = true;
+                play(sBeat);
+                say({{"Bayu", "Dingin sekali di dalam. Cari catatan yang tertinggal di kelas-kelas."},
+                     {"???", "...kembalikan... soal ujianku..."}});
+            }
+            if (win && !endSaid) {
+                endSaid = true;
+                say({{"Pak Darto", "Akhirnya ada yang tahu kebenarannya... maafkan aku, anak-anak."},
+                     {"Rina", "Kita keluar... dan mereka akhirnya bisa tenang."}});
+            }
+        }
+        if (!dq.empty()) {
+            if (dStart < 0) dStart = now;
+            if (now - dStart > 2.8 + 0.045 * strlen(dq.front().text)) { dq.erase(dq.begin()); dStart = -1; }
+        }
+
         // ---------- AUDIO ----------
         if (audioOK) {
             if (!IsSoundPlaying(sDrone)) PlaySound(sDrone);
@@ -372,15 +446,18 @@ int main(int, char**) {
         // ---------- RENDER 3D ----------
         Camera3D cam{};
         cam.position = {px, 0.9f, pz};
-        cam.target = {px + cosf(yaw), 0.9f, pz + sinf(yaw)};
+        cam.target = {px + cosf(yaw) * cosf(pitch), 0.9f + sinf(pitch), pz + sinf(yaw) * cosf(pitch)};
         cam.up = {0, 1, 0};
         cam.fovy = 65.0f;
         cam.projection = CAMERA_PERSPECTIVE;
-        float vpos[3] = {px, 0.9f, pz}, vdir[3] = {cosf(yaw), 0.f, sinf(yaw)};
+        float vpos[3] = {px, 0.9f, pz}, vdir[3] = {cosf(yaw) * cosf(pitch), sinf(pitch), sinf(yaw) * cosf(pitch)};
         float flick = 0.92f + 0.08f * sinf((float)now * 17.f);
         if (fmodf((float)now, 9.0f) < 0.12f) flick = 0.25f;
         SetShaderValue(sh, locPos, vpos, SHADER_UNIFORM_VEC3);
         SetShaderValue(sh, locDir, vdir, SHADER_UNIFORM_VEC3);
+        float amb = (pz < 7.0f) ? 0.30f : 0.08f;
+        SetShaderValue(sh, locAmb, &amb, SHADER_UNIFORM_FLOAT);
+        SetShaderValue(shM, mAmb, &amb, SHADER_UNIFORM_FLOAT);
         SetShaderValue(sh, locFlick, &flick, SHADER_UNIFORM_FLOAT);
         SetShaderValue(shM, mPos, vpos, SHADER_UNIFORM_VEC3);
         SetShaderValue(shM, mDir, vdir, SHADER_UNIFORM_VEC3);
@@ -390,14 +467,14 @@ int main(int, char**) {
         for (int dz = -11; dz <= 11; dz++)
             for (int dx = -11; dx <= 11; dx++) {
                 int cx = (int)px + dx, cz = (int)pz + dz;
-                if (cx < 0 || cz < 0 || cx >= 24 || cz >= 15) continue;
+                if (cx < 0 || cz < 0 || cx >= 24 || cz >= 22) continue;
                 if (dist(px, pz, cx + 0.5f, cz + 0.5f) > 12.f) continue;
                 char ch = cellAt(cx, cz);
                 if (ch == '#') {
                     DrawCubeTex(texWall, {cx + 0.5f, 1.25f, cz + 0.5f}, 1, 2.5f, 1, WHITE);
                 } else {
-                    DrawCubeTex(texFloor, {cx + 0.5f, -0.01f, cz + 0.5f}, 1, 0.02f, 1, WHITE);
-                    DrawCubeTex(texCeil, {cx + 0.5f, 2.51f, cz + 0.5f}, 1, 0.02f, 1, WHITE);
+                    DrawCubeTex((ch == 'Y') ? texGrass : (ch == 'R' || ch == 'S') ? texRoad : texFloor, {cx + 0.5f, -0.01f, cz + 0.5f}, 1, 0.02f, 1, WHITE);
+                    if (!(ch == 'R' || ch == 'Y' || ch == 'S')) DrawCubeTex(texCeil, {cx + 0.5f, 2.51f, cz + 0.5f}, 1, 0.02f, 1, WHITE);
                     if (ch == 'd') {
                         DrawCubeTex(texWood, {cx + 0.5f, 0.72f, cz + 0.5f}, 0.9f, 0.08f, 0.7f, WHITE);
                         DrawCubeTex(texWood, {cx + 0.5f, 0.35f, cz + 0.5f}, 0.7f, 0.7f, 0.5f, WHITE);
@@ -415,6 +492,12 @@ int main(int, char**) {
         for (size_t i = 0; i < notes.size(); i++)
             if (!(mask & (1u << i)) && dist(px, pz, notes[i].x, notes[i].z) < 10.f)
                 DrawCube({notes[i].x, 0.5f + 0.1f * sinf((float)now * 3.f), notes[i].z}, 0.25f, 0.35f, 0.05f, YELLOW);
+        static const P2 lamps[3] = {{4.5f, 3.6f}, {12.5f, 3.6f}, {19.5f, 3.6f}};
+        for (auto& L : lamps)
+            if (dist(px, pz, L.x, L.z) < 12.f) {
+                DrawCube({L.x, 1.2f, L.z}, 0.12f, 2.4f, 0.12f, DARKGRAY);
+                DrawCube({L.x, 2.45f, L.z}, 0.35f, 0.15f, 0.35f, Color{255, 220, 120, 255});
+            }
         if (dist(px, pz, ex.x, ex.z) < 10.f) DrawCube({ex.x, 1.0f, ex.z}, 0.4f, 2.0f, 0.4f, mask == 15 ? GREEN : DARKGREEN);
         if (dist(px, pz, gx, gz) < 10.f) {
             float ex1 = gx + cosf(gyaw) * 0.2f, ez1 = gz + sinf(gyaw) * 0.2f;
@@ -431,16 +514,30 @@ int main(int, char**) {
         char hud[96];
         snprintf(hud, sizeof hud, "Catatan: %d/4   Pemain: %d", __builtin_popcount(mask), (int)others.size() + 1);
         DrawText(hud, 12, (int)(h * 0.03f), (int)(h * 0.05f), WHITE);
+        const char* obj = pz < 4.2f ? "Tujuan: masuk lewat gerbang sekolah" : pz < 7.2f ? "Tujuan: masuk ke gedung sekolah" : mask != 15 ? "Tujuan: kumpulkan 4 catatan" : "";
+        DrawText(obj, 12, (int)(h * 0.09f), (int)(h * 0.04f), LIGHTGRAY);
         if (myId < 0) DrawText("Mencari host di jaringan lokal...", (int)(w * 0.2f), (int)(h * 0.5f), (int)(h * 0.07f), ORANGE);
-        if (now - msgT < 7.0) DrawText(msg.c_str(), 12, (int)(h * 0.9f), (int)(h * 0.045f), YELLOW);
         if (mask == 15 && !win) DrawText("Semua catatan terkumpul! Menuju gerbang hijau!", 12, (int)(h * 0.12f), (int)(h * 0.05f), GREEN);
         if (win) {
-            DrawRectangle(0, 0, (int)w, (int)h, Color{0, 0, 0, 200});
+            DrawRectangle(0, 0, (int)w, (int)h, Color{0, 0, 0, 140});
             DrawText("KALIAN KELUAR! TAMAT", (int)(w * 0.12f), (int)(h * 0.45f), (int)(h * 0.12f), GREEN);
         }
         if (stickId >= 0) {
             DrawCircleLines((int)stickO.x, (int)stickO.y, 50, WHITE);
             DrawCircle((int)(stickO.x + mv.x * 50), (int)(stickO.y + mv.y * 50), 20, Color{255, 255, 255, 128});
+        }
+        if (!dq.empty()) {
+            float bh = h * 0.27f, by = h - bh - h * 0.02f;
+            DrawRectangle((int)(w * 0.04f), (int)by, (int)(w * 0.92f), (int)bh, Color{0, 0, 0, 190});
+            const Line& l = dq.front();
+            std::string who = l.who;
+            Color nc = who == "Rina" ? PINK : who == "Dodi" ? SKYBLUE : who == "Bayu" ? LIME : (who == "???" || who == "Pak Darto") ? RED : YELLOW;
+            DrawText(l.who, (int)(w * 0.06f), (int)(by + h * 0.02f), (int)(h * 0.055f), nc);
+            int fs = (int)(h * 0.048f), ty = (int)(by + h * 0.09f);
+            for (auto& ln : wrapText(l.text, (int)(w * 0.88f), fs)) {
+                DrawText(ln.c_str(), (int)(w * 0.06f), ty, fs, WHITE);
+                ty += (int)(fs * 1.25f);
+            }
         }
         EndDrawing();
     }
