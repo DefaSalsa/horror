@@ -1,0 +1,8 @@
+build/
+imgui.ini
+android/.gradle/
+android/**/build/
+android/app/.cxx/
+android/app/src/main/java/org/libsdl/
+web/
+editor_settings.txt
