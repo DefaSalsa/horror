@@ -1,0 +1,247 @@
+name: Build DS Engine
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform (all = Linux+Windows+macOS, everything = semua termasuk Android/iOS/Web)
+        type: choice
+        default: all
+        options: [all, everything, Linux, Windows, macOS, Android, iOS, Web]
+      android_abis:
+        description: ABI Android (project = ikuti Build Settings / build_config.txt; x86_64 = emulator PC, armeabi-v7a = HP 32-bit lama)
+        type: choice
+        default: project
+        options: [project, arm64-v8a, "arm64-v8a,armeabi-v7a", "arm64-v8a,x86_64", "arm64-v8a,armeabi-v7a,x86_64"]
+      graphics:
+        description: API grafis desktop (renderer bawaan)
+        type: choice
+        default: opengl
+        options: [vulkan, opengl, direct3d12, metal, software]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test inti engine
+        run: |
+          if [ -f tests/test_core.cpp ]; then
+            g++ -std=c++20 -Wall -Wextra -fsanitize=address,undefined -Isrc tests/test_core.cpp src/core/*.cpp -o ds_tests
+            ./ds_tests
+          else
+            echo "tests/test_core.cpp tidak ada, dilewati"
+          fi
+
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+      graphics: ${{ steps.m.outputs.graphics }}
+      package: ${{ steps.m.outputs.package }}
+      product: ${{ steps.m.outputs.product }}
+      version: ${{ steps.m.outputs.version }}
+      abis: ${{ steps.m.outputs.abis }}
+      minsdk: ${{ steps.m.outputs.minsdk }}
+      targetsdk: ${{ steps.m.outputs.targetsdk }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        env:
+          IN_PLATFORM: ${{ inputs.platform }}
+          IN_GFX: ${{ inputs.graphics }}
+          IN_ABIS: ${{ inputs.android_abis }}
+        run: |
+          get() { if [ -f build_config.txt ]; then grep "^$1=" build_config.txt | head -1 | cut -d= -f2- | tr -d '\r' || true; fi; }
+          PLATFORM="$IN_PLATFORM"; GFX="$IN_GFX"
+          # Dipicu lewat push (mis. upload zip): baca pilihan dari build_config.txt hasil Export Zip
+          if [ -z "$PLATFORM" ]; then PLATFORM=$(get platform); fi
+          if [ -z "$GFX" ]; then GFX=$(get gfx); fi
+          case "$PLATFORM" in all|everything|Linux|Windows|macOS|Android|iOS|Web) ;; *) PLATFORM=all ;; esac
+          case "$GFX" in vulkan|opengl|direct3d12|metal|software) ;; *) GFX=opengl ;; esac
+          PKG=$(get package | sed 's/[^A-Za-z0-9._]//g'); PKG=${PKG:-id.dstech.dsengine}
+          PRODUCT=$(get product | sed 's/[^A-Za-z0-9._ -]//g'); PRODUCT=${PRODUCT:-DS Engine}
+          VERSION=$(get version | sed 's/[^A-Za-z0-9.-]//g'); VERSION=${VERSION:-0.1.0}
+          ABIS="$IN_ABIS"; if [ -z "$ABIS" ] || [ "$ABIS" = "project" ]; then ABIS=$(get android_abis); fi
+          ABIS=$(echo "$ABIS" | tr ',' '\n' | grep -xE 'arm64-v8a|armeabi-v7a|x86_64' | sort -u | paste -sd, -); ABIS=${ABIS:-arm64-v8a}
+          MINSDK=$(get android_min_sdk | sed 's/[^0-9]//g'); MINSDK=${MINSDK:-24}
+          TARGETSDK=$(get android_target_sdk | sed 's/[^0-9]//g'); TARGETSDK=${TARGETSDK:-35}
+          [ "$MINSDK" -lt 21 ] && MINSDK=21; [ "$MINSDK" -gt 35 ] && MINSDK=35
+          [ "$TARGETSDK" -gt 35 ] && TARGETSDK=35; [ "$TARGETSDK" -lt "$MINSDK" ] && TARGETSDK=$MINSDK
+          echo "abis=$ABIS" >> "$GITHUB_OUTPUT"; echo "minsdk=$MINSDK" >> "$GITHUB_OUTPUT"; echo "targetsdk=$TARGETSDK" >> "$GITHUB_OUTPUT"
+          DESKTOP='[{"name":"Linux","os":"ubuntu-latest"},{"name":"Windows","os":"windows-latest"},{"name":"macOS","os":"macos-latest"}]'
+          MOBILE='[{"name":"Android","os":"ubuntu-latest"},{"name":"iOS","os":"macos-latest"},{"name":"Web","os":"ubuntu-latest"}]'
+          case "$PLATFORM" in
+            all) SEL="$DESKTOP" ;;
+            everything) SEL=$(jq -cn --argjson a "$DESKTOP" --argjson b "$MOBILE" '$a+$b') ;;
+            *) SEL=$(jq -cn --argjson a "$DESKTOP" --argjson b "$MOBILE" --arg p "$PLATFORM" '($a+$b)|map(select(.name==$p))') ;;
+          esac
+          echo "matrix={\"include\":$SEL}" >> "$GITHUB_OUTPUT"
+          echo "graphics=$GFX" >> "$GITHUB_OUTPUT"
+          echo "package=$PKG" >> "$GITHUB_OUTPUT"
+          echo "product=$PRODUCT" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: [plan, test]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    env:
+      APP_ID: ${{ needs.plan.outputs.package }}
+      APP_NAME: ${{ needs.plan.outputs.product }}
+      APP_VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache dependensi (SDL, ImGui)
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-${{ matrix.name }}-${{ hashFiles('CMakeLists.txt') }}
+
+      # ---------- Desktop ----------
+      - name: Dependensi Linux
+        if: matrix.name == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libwayland-dev libxkbcommon-dev libdecor-0-dev wayland-protocols libasound2-dev libpulse-dev libgl1-mesa-dev libegl1-mesa-dev libdrm-dev libgbm-dev libudev-dev
+      - name: Configure (desktop)
+        if: matrix.name == 'Linux' || matrix.name == 'Windows' || matrix.name == 'macOS'
+        shell: bash
+        run: |
+          GFX="${{ needs.plan.outputs.graphics }}"
+          case "${{ matrix.name }}:$GFX" in
+            Linux:direct3d12|Linux:metal|Windows:metal|macOS:direct3d12|macOS:vulkan) echo "::warning::$GFX tidak didukung di ${{ matrix.name }}, memakai opengl"; GFX=opengl ;;
+          esac
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DDS_DEFAULT_GFX=$GFX
+      - name: Build (desktop)
+        if: matrix.name == 'Linux' || matrix.name == 'Windows' || matrix.name == 'macOS'
+        run: cmake --build build --config Release
+      - name: Upload (desktop)
+        if: matrix.name == 'Linux' || matrix.name == 'Windows' || matrix.name == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSEngine-${{ matrix.name }}-${{ needs.plan.outputs.graphics }}
+          path: |
+            build/DSEngine
+            build/Release/DSEngine.exe
+            build/DSPlayer
+            build/Release/DSPlayer.exe
+            build/project.dsproj
+            build/Release/project.dsproj
+            build/Assets
+            build/Release/Assets
+          if-no-files-found: error
+
+      # ---------- Web (Emscripten) ----------
+      - name: Setup Emscripten
+        if: matrix.name == 'Web'
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 3.1.74
+      - name: Build (Web)
+        if: matrix.name == 'Web'
+        run: |
+          emcmake cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
+          mkdir web
+          cp build/DSEngine.html web/index.html
+          cp build/DSEngine.js build/DSEngine.wasm web/
+          cp build/DSEngine.data web/ 2>/dev/null || true # aset terbundel (--preload-file)
+          # DSPlayer (game tanpa editor) untuk web
+          mkdir web-player
+          cp build/DSPlayer.html web-player/index.html
+          cp build/DSPlayer.js build/DSPlayer.wasm build/DSPlayer.data web-player/ 2>/dev/null || cp build/DSPlayer.js build/DSPlayer.wasm web-player/
+      - name: Upload (Web)
+        if: matrix.name == 'Web'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSEngine-Web
+          path: web
+          if-no-files-found: error
+      - name: Upload (Web player)
+        if: matrix.name == 'Web'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSPlayer-Web
+          path: web-player
+          if-no-files-found: error
+
+      # ---------- Android (APK debug; ABI dipilih lewat input android_abis) ----------
+      - name: Setup Java
+        if: matrix.name == 'Android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android SDK/NDK
+        if: matrix.name == 'Android'
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Ambil source Java SDL
+        if: matrix.name == 'Android'
+        run: |
+          git clone --depth 1 --branch release-3.2.10 https://github.com/libsdl-org/SDL.git /tmp/SDL
+          mkdir -p android/app/src/main/java/org/libsdl/app
+          cp /tmp/SDL/android-project/app/src/main/java/org/libsdl/app/*.java android/app/src/main/java/org/libsdl/app/
+      - name: Salin Assets ke APK
+        if: matrix.name == 'Android'
+        run: |
+          mkdir -p android/app/src/main/assets
+          if [ -d Assets ]; then
+            cp -R Assets android/app/src/main/assets/
+            (cd Assets && find . -type f ! -name index.txt | sed 's|^\./||' | sort) > android/app/src/main/assets/Assets/index.txt
+          fi
+          # DSPlayer membaca project.dsproj (scene awal, kontrol sentuh) dari paket app
+          if [ -f project.dsproj ]; then cp project.dsproj android/app/src/main/assets/project.dsproj; fi
+      - name: Setup Gradle
+        if: matrix.name == 'Android'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build (Android)
+        if: matrix.name == 'Android'
+        env:
+          GFX_IN: ${{ needs.plan.outputs.graphics }}
+        run: |
+          case "$GFX_IN" in vulkan|opengl|software) ANDROID_GFX="$GFX_IN" ;; *) ANDROID_GFX="" ;; esac
+          gradle -p android assembleDebug -PappId="$APP_ID" -PappName="$APP_NAME" -PverName="$APP_VERSION" -PverCode=${{ github.run_number }} -Pabis="${{ needs.plan.outputs.abis }}" -Pgfx="$ANDROID_GFX" -PminSdk=${{ needs.plan.outputs.minsdk }} -PtargetSdk=${{ needs.plan.outputs.targetsdk }}
+      - name: Upload (Android)
+        if: matrix.name == 'Android'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSEngine-Android
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      # ---------- iOS (.ipa tanpa tanda tangan) ----------
+      - name: Build (iOS)
+        if: matrix.name == 'iOS'
+        run: |
+          cmake -S . -B build -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED=NO "-DDS_APP_ID=$APP_ID" "-DDS_APP_NAME=$APP_NAME" "-DDS_APP_VERSION=$APP_VERSION"
+          cmake --build build --config Release
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/DSEngine.app Payload/
+          zip -qr DSEngine-iOS-unsigned.ipa Payload
+          # DSPlayer (game tanpa editor)
+          rm -rf Payload && mkdir -p Payload
+          cp -R build/Release-iphoneos/DSPlayer.app Payload/
+          zip -qr DSPlayer-iOS-unsigned.ipa Payload
+      - name: Upload (iOS)
+        if: matrix.name == 'iOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSEngine-iOS-unsigned
+          path: DSEngine-iOS-unsigned.ipa
+          if-no-files-found: error
+      - name: Upload (iOS player)
+        if: matrix.name == 'iOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSPlayer-iOS-unsigned
+          path: DSPlayer-iOS-unsigned.ipa
+          if-no-files-found: error
