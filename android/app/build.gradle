@@ -1,0 +1,35 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Library utama yang dimuat DSActivity: DSPlayer (game, bawaan) atau DSEngine (editor); ganti lewat -PmainLib=DSEngine
+def mainLib = (project.findProperty('mainLib') ?: 'DSPlayer').toString()
+
+android {
+    namespace 'id.dstech.dsengine'
+    compileSdk 35
+    ndkVersion '27.2.12479018'
+
+    defaultConfig {
+        // Diisi dari workflow: -PappId -PappName -PverName -PverCode (berasal dari project.dsproj / build_config.txt)
+        applicationId (project.findProperty('appId') ?: 'id.dstech.dsengine').toString()
+        minSdk (project.findProperty('minSdk') ?: '24').toString().toInteger()
+        targetSdk (project.findProperty('targetSdk') ?: '35').toString().toInteger()
+        versionCode (project.findProperty('verCode') ?: '1').toString().toInteger()
+        versionName (project.findProperty('verName') ?: '0.1.0').toString()
+        resValue 'string', 'app_name', (project.findProperty('appName') ?: 'DS Engine').toString()
+        resValue 'string', 'ds_main_lib', mainLib
+        // Daftar ABI dipisah koma lewat -Pabis (bawaan arm64-v8a), mis. arm64-v8a,armeabi-v7a,x86_64
+        ndk { abiFilters(*((project.findProperty('abis') ?: 'arm64-v8a').toString().split(',').collect { it.trim() }.findAll { it })) }
+        externalNativeBuild {
+            cmake { arguments '-DANDROID_STL=c++_shared', "-DDS_DEFAULT_GFX=${(project.findProperty('gfx') ?: '').toString()}"; targets mainLib } // hanya bangun library yang dipakai
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path '../../CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+}
