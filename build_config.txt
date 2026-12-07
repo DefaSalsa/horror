@@ -1,0 +1,8 @@
+platform=all
+gfx=opengl
+package=id.defaultcompany.dsproject
+product=DS Project
+version=0.1.0
+android_abis=arm64-v8a
+android_min_sdk=24
+android_target_sdk=35
